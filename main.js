@@ -35,6 +35,25 @@ function setStatus(message, isError = false) {
 	statusEl.style.color = isError ? "#b91c1c" : "#374151";
 }
 
+function formatStorageError(error) {
+	const message = error?.message || "알 수 없는 오류";
+	const code = error?.code || "";
+
+	if (
+		message.includes("has been blocked by CORS policy") ||
+		message.includes("preflight request") ||
+		message.includes("Failed to fetch")
+	) {
+		return "CORS 오류: Firebase Storage 버킷에서 현재 도메인(127.0.0.1:5500/localhost:5500)을 허용하도록 CORS 설정이 필요합니다.";
+	}
+
+	if (code === "storage/unauthorized") {
+		return "권한 오류: Firebase Storage Rules 또는 로그인 상태를 확인하세요.";
+	}
+
+	return message;
+}
+
 function sanitizeFolderPath(rawPath) {
 	const normalized = rawPath.trim();
 	if (!normalized || normalized === "/") {
@@ -222,7 +241,7 @@ async function loadTreeChildren(nodeEl) {
 
 		nodeEl.dataset.loaded = "true";
 	} catch (error) {
-		setStatus(`트리 로드 실패: ${error.message}`, true);
+		setStatus(`트리 로드 실패: ${formatStorageError(error)}`, true);
 	}
 }
 
@@ -297,7 +316,7 @@ function createFileCard(itemRef, downloadUrl, currentFolder) {
 			setStatus(`${itemRef.name} 삭제 완료`);
 			await renderFiles(currentFolder || "");
 		} catch (error) {
-			setStatus(`삭제 실패: ${error.message}`, true);
+			setStatus(`삭제 실패: ${formatStorageError(error)}`, true);
 		} finally {
 			deleteBtn.disabled = false;
 			deleteBtn.textContent = previousText;
@@ -358,7 +377,7 @@ async function renderFiles(folderPath) {
 			setStatus(`현재 경로 파일 ${previewRefs.length}개를 미리보기로 표시했습니다.`);
 		}
 	} catch (error) {
-		setStatus(`오류: ${error.message}`, true);
+		setStatus(`오류: ${formatStorageError(error)}`, true);
 	}
 }
 
