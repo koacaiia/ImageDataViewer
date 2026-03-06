@@ -24,6 +24,7 @@ const storage = getStorage(app);
 const folderInput = document.getElementById("folderInput");
 const loadBtn = document.getElementById("loadBtn");
 const clearBtn = document.getElementById("clearBtn");
+const deleteSubtreeBtn = document.getElementById("deleteSubtreeBtn");
 const statusEl = document.getElementById("status");
 const imageGrid = document.getElementById("imageGrid");
 const pathTree = document.getElementById("pathTree");
@@ -102,6 +103,38 @@ function setSelectedTreeLabel(path) {
 
 function flattenLeafImages(leafEntries) {
 	return leafEntries.flatMap((entry) => entry.images);
+}
+
+async function collectAllFilesUnderPath(basePath) {
+	const rootRef = ref(storage, basePath);
+	const stack = [rootRef];
+	const items = [];
+
+	while (stack.length) {
+		const currentRef = stack.pop();
+		const result = await listAll(currentRef);
+		items.push(...result.items);
+		result.prefixes.forEach((prefixRef) => stack.push(prefixRef));
+	}
+
+	return items;
+}
+
+async function deleteFilesInBatches(itemRefs, batchSize = 20) {
+	let deletedCount = 0;
+
+	for (let index = 0; index < itemRefs.length; index += batchSize) {
+		const batch = itemRefs.slice(index, index + batchSize);
+		const results = await Promise.allSettled(batch.map((itemRef) => deleteObject(itemRef)));
+
+		results.forEach((result) => {
+			if (result.status === "fulfilled") {
+				deletedCount += 1;
+			}
+		});
+	}
+
+	return deletedCount;
 }
 
 async function collectLeafPathImageMap(basePath) {
@@ -391,6 +424,48 @@ clearBtn.addEventListener("click", () => {
 	clearGrid();
 	clearFileList();
 	setStatus("초기화되었습니다.");
+});
+
+deleteSubtreeBtn.addEventListener("click", async () => {
+	const folderPath = sanitizeFolderPath(folderInput.value);
+
+	if (!folderPath) {
+		setStatus("삭제할 경로를 지정하세요. 루트(/) 전체 삭제는 허용되지 않습니다.", true);
+		return;
+	}
+
+	const confirmMessage = `지정 경로와 하위폴더의 모든 파일을 삭제합니다.\n\n대상 경로: ${folderPath}\n\n계속하시겠습니까?`;
+	const shouldDelete = window.confirm(confirmMessage);
+	if (!shouldDelete) {
+		return;
+	}
+
+	deleteSubtreeBtn.disabled = true;
+	const prevText = deleteSubtreeBtn.textContent;
+	deleteSubtreeBtn.textContent = "삭제 중...";
+
+	try {
+		setStatus(`${folderPath} 경로 하위 파일 수집 중...`);
+		const allItems = await collectAllFilesUnderPath(folderPath);
+
+		if (!allItems.length) {
+			setStatus("삭제할 파일이 없습니다.");
+			return;
+		}
+
+		setStatus(`총 ${allItems.length}개 파일 삭제 중...`);
+		const deletedCount = await deleteFilesInBatches(allItems);
+		setStatus(`삭제 완료: ${deletedCount}/${allItems.length}개 파일`);
+
+		await renderPathTree(folderPath);
+		setSelectedTreeLabel(folderPath);
+		await renderFiles(folderPath);
+	} catch (error) {
+		setStatus(`하위폴더 자료 삭제 실패: ${formatStorageError(error)}`, true);
+	} finally {
+		deleteSubtreeBtn.disabled = false;
+		deleteSubtreeBtn.textContent = prevText;
+	}
 });
 
 const initialPath = sanitizeFolderPath(folderInput.value);
